@@ -51,9 +51,11 @@ footer{background:#081936;color:#fff;padding:32px 0}.foot{display:flex;justify-c
 
 <div class="modal-back" id="editorModal"><div class="modal"><div style="display:flex;justify-content:space-between;align-items:center"><h2 id="editorTitle">Add item</h2><button class="btn light small" onclick="closeEditor()">✕</button></div><div id="editorFields"></div><div style="display:flex;justify-content:flex-end;gap:8px;margin-top:17px"><button class="btn light" onclick="closeEditor()">Cancel</button><button class="btn" onclick="saveEditor()">Save changes</button></div></div></div>
 <div class="modal-back" id="studentModal"><div class="modal"><div style="display:flex;justify-content:space-between;align-items:center"><h2>Student Registration</h2><button class="btn light small" onclick="closeStudentModal()">✕</button></div><p>Register your interest in AliDocs Master Academy learning content.</p><div class="field"><label>Full name *</label><input id="studentName" required></div><div class="field"><label>Email address *</label><input id="studentEmail" type="email" required></div><div class="field"><label>Area of interest</label><select id="studentInterest"><option>Document Control Fundamentals</option><option>Excel for Document Controllers</option><option>Aconex / EDMS</option><option>Construction Project Documentation</option><option>Other</option></select></div><div class="field"><label>Message (optional)</label><textarea id="studentMessage"></textarea></div><div class="notice" id="registrationNotice">Your registration will be securely submitted to AliDocs Master Academy.</div><button class="btn" id="registrationSubmit" style="width:100%" onclick="registerStudent()">Submit Registration</button></div></div>
+<div class="modal-back" id="previewModal"><div class="modal" style="width:min(1100px,100%);height:88vh;display:flex;flex-direction:column"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px"><h2 id="previewTitle">Resource preview</h2><button class="btn light small" onclick="closeResourcePreview()">✕ Close</button></div><div id="previewContent" style="flex:1;min-height:0;overflow:auto;margin-top:14px;background:#f4f7fb;border:1px solid var(--line);border-radius:10px;padding:10px"><p>Loading preview…</p></div><div class="meta" style="margin-top:8px">View-only preview. Downloading is disabled on this page.</div></div></div>
 <div class="modal-back" id="paymentModal"><div class="modal"><div style="display:flex;justify-content:space-between;align-items:center"><h2>Request Paid Resource</h2><button class="btn light small" onclick="closePaymentModal()">✕</button></div><div class="payment-summary" id="paymentSummary"></div><p>Submit your payment details and receipt. Access is provided after the academy administrator reviews and approves your request.</p><input type="hidden" id="paymentItemId"><div class="field"><label>Full name *</label><input id="payStudentName" required></div><div class="field"><label>Email address *</label><input id="payStudentEmail" type="email" required></div><div class="field"><label>Payment method *</label><select id="payMethod"><option>Bank transfer</option><option>STC Pay</option></select></div><div class="field"><label>Transaction reference *</label><input id="payReference" placeholder="Enter transfer / transaction reference" required></div><div class="field"><label>Payment receipt (JPG, PNG or PDF; max 5 MB) *</label><input id="payReceipt" type="file" accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf" required></div><div class="notice" id="paymentInstructions">Please use the payment details provided by AliDocs Master Academy. Your request will remain pending until reviewed.</div><button class="btn" id="paymentSubmit" style="width:100%" onclick="submitPaymentRequest()">Submit Payment Request</button></div></div>
 <div class="toast" id="toast"></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script>
 const SUPABASE_URL='https://tuynivfgktzaldmhxloc.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY='sb_publishable_1yqASAf2tRfOcFkSS06K5A_WtWY1xm_';
@@ -271,7 +273,63 @@ async function migrateLocalContent(){
 function exportBackup(){downloadFile('alidocs-master-backup.json',JSON.stringify(db,null,2),'application/json')}
 function exportStudents(){let lines=[['Name','Email','Interest','Message','Date'],...remoteStudents.map(s=>[s.full_name,s.email,s.area_of_interest,s.message,s.created_at])];let csv=lines.map(row=>row.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(',')).join('\n');downloadFile('alidocs-student-registrations.csv',csv,'text/csv')}
 function downloadFile(name,data,type){let a=document.createElement('a'),u=URL.createObjectURL(new Blob([data],{type}));a.href=u;a.download=name;a.click();URL.revokeObjectURL(u)}
-function renderPublic(){let h=db.homepage;document.getElementById('heroTitle').innerHTML=h.title;document.getElementById('heroText').textContent=h.text;document.getElementById('aboutTitle').textContent=h.aboutTitle;document.getElementById('aboutText').textContent=h.aboutText;document.getElementById('brandName').textContent=db.settings.academy||'AliDocs Master Academy';document.getElementById('courseCount').textContent=db.courses.filter(x=>x.published).length;document.getElementById('videoCount').textContent=db.videos.filter(x=>x.published).length;document.getElementById('resourceCount').textContent=db.resources.filter(x=>x.published).length;document.getElementById('year').textContent=new Date().getFullYear();renderCards('courses','courseCards',x=>`<span class="tag">${esc(x.category||'Course')}</span><h3>${esc(x.title)}</h3><p>${esc(x.description)}</p><div class="meta">${esc(x.duration||'Self-paced')}</div><a class="btn small" href="${safeUrl(x.link||db.settings.channel)}" target="_blank" rel="noopener">Explore course ↗</a>`);renderCards('videos','videoCards',x=>`<span class="tag">VIDEO TUTORIAL</span><h3>${esc(x.title)}</h3><p>${esc(x.description)}</p><a class="btn small" href="${safeUrl(x.url)}" target="_blank" rel="noopener">Watch video ▶</a>`);renderCards('resources','resourceCards',x=>x.access_type==='paid'?`<span class="locked-tag">PAID RESOURCE · LOCKED</span><h3>${esc(x.title)}</h3><p>${esc(x.description)}</p><div class="resource-price">SAR ${Number(x.price||0).toFixed(2)}</div><button class="btn small" onclick="openPaymentModal('${esc(x.id)}')">Request Access 🔒</button>`:`<span class="free-tag">FREE RESOURCE</span><h3>${esc(x.title)}</h3><p>${esc(x.description)}</p>${x.storage_path?`<a class="btn small" href="${supabaseClient.storage.from(x.storage_bucket||'academy-resources').getPublicUrl(x.storage_path).data.publicUrl}" target="_blank" rel="noopener">Download ${esc(x.fileName||'file')} ↓</a>`:x.dataUrl?`<a class="btn small" download="${esc(x.fileName||'resource')}" href="${x.dataUrl}">Download ${esc(x.fileName||'file')} ↓</a>`:x.url?`<a class="btn small" href="${safeUrl(x.url)}" target="_blank" rel="noopener">Open resource ↗</a>`:'<span class="meta">File not attached yet</span>'}`);renderCards('articles','articleCards',x=>`<span class="tag">${esc(x.category||'ARTICLE')}</span><h3>${esc(x.title)}</h3><p>${esc(x.excerpt)}</p><button class="btn small" onclick="readArticle('${x.id}')">Read article →</button>`)}
+function renderPublic(){let h=db.homepage;document.getElementById('heroTitle').innerHTML=h.title;document.getElementById('heroText').textContent=h.text;document.getElementById('aboutTitle').textContent=h.aboutTitle;document.getElementById('aboutText').textContent=h.aboutText;document.getElementById('brandName').textContent=db.settings.academy||'AliDocs Master Academy';document.getElementById('courseCount').textContent=db.courses.filter(x=>x.published).length;document.getElementById('videoCount').textContent=db.videos.filter(x=>x.published).length;document.getElementById('resourceCount').textContent=db.resources.filter(x=>x.published).length;document.getElementById('year').textContent=new Date().getFullYear();renderCards('courses','courseCards',x=>`<span class="tag">${esc(x.category||'Course')}</span><h3>${esc(x.title)}</h3><p>${esc(x.description)}</p><div class="meta">${esc(x.duration||'Self-paced')}</div><a class="btn small" href="${safeUrl(x.link||db.settings.channel)}" target="_blank" rel="noopener">Explore course ↗</a>`);renderCards('videos','videoCards',x=>`<span class="tag">VIDEO TUTORIAL</span><h3>${esc(x.title)}</h3><p>${esc(x.description)}</p><a class="btn small" href="${safeUrl(x.url)}" target="_blank" rel="noopener">Watch video ▶</a>`);renderCards('resources','resourceCards',x=>x.access_type==='paid'?`<span class="locked-tag">PAID RESOURCE</span><h3>${esc(x.title)}</h3><p>${esc(x.description)}</p><div class="resource-price">SAR ${Number(x.price||0).toFixed(2)}</div><div class="toolbar"><button class="btn small" onclick="previewResource('${esc(x.id)}')">View preview 👁</button><button class="btn light small" onclick="openPaymentModal('${esc(x.id)}')">Request Access</button></div>`:`<span class="free-tag">FREE RESOURCE</span><h3>${esc(x.title)}</h3><p>${esc(x.description)}</p><button class="btn small" onclick="previewResource('${esc(x.id)}')">View resource 👁</button>`);renderCards('articles','articleCards',x=>`<span class="tag">${esc(x.category||'ARTICLE')}</span><h3>${esc(x.title)}</h3><p>${esc(x.excerpt)}</p><button class="btn small" onclick="readArticle('${x.id}')">Read article →</button>`)}
+
+function closeResourcePreview(){
+ const modal=document.getElementById('previewModal');
+ modal.classList.remove('show');
+ document.getElementById('previewContent').innerHTML='';
+}
+async function previewResource(id){
+ const item=db.resources.find(x=>String(x.id)===String(id));
+ if(!item){toast('Resource not found.');return}
+ const modal=document.getElementById('previewModal');
+ const target=document.getElementById('previewContent');
+ document.getElementById('previewTitle').textContent=item.title||'Resource preview';
+ modal.classList.add('show');
+ target.innerHTML='<p>Preparing secure preview…</p>';
+ try{
+  let url='';
+  if(item.storage_path){
+   const bucket=item.storage_bucket||(item.access_type==='paid'?'academy-paid-content':'academy-resources');
+   if(item.access_type==='paid'){
+    const {data,error}=await supabaseClient.storage.from(bucket).createSignedUrl(item.storage_path,5*60);
+    if(error)throw error;
+    url=data.signedUrl;
+   }else{
+    url=supabaseClient.storage.from(bucket).getPublicUrl(item.storage_path).data.publicUrl;
+   }
+  }else if(item.dataUrl){url=item.dataUrl}
+  else if(item.url){url=safeUrl(item.url)}
+  if(!url||url==='#'){target.innerHTML='<p>This resource does not have a previewable file attached yet.</p>';return}
+  const name=(item.fileName||url.split('?')[0].split('/').pop()||'').toLowerCase();
+  const ext=name.includes('.')?name.split('.').pop():'';
+  if(ext==='pdf'||url.startsWith('data:application/pdf')){
+   target.innerHTML=`<iframe title="Read-only PDF preview" src="${url}#toolbar=0&navpanes=0" style="width:100%;height:100%;min-height:65vh;border:0;background:#fff"></iframe>`;
+  }else if(['png','jpg','jpeg','gif','webp'].includes(ext)||/^data:image\//i.test(url)){
+   target.innerHTML=`<img alt="Resource preview" src="${url}" style="display:block;max-width:100%;max-height:100%;margin:auto;object-fit:contain">`;
+  }else if(['xlsx','xls','csv'].includes(ext)){
+   if(typeof XLSX==='undefined')throw new Error('Spreadsheet preview library could not be loaded. Refresh and try again.');
+   const response=await fetch(url);
+   if(!response.ok)throw new Error('Could not retrieve the file for preview.');
+   const bytes=await response.arrayBuffer();
+   const workbook=XLSX.read(bytes,{type:'array'});
+   const sheetName=workbook.SheetNames[0];
+   const html=XLSX.utils.sheet_to_html(workbook.Sheets[sheetName],{id:'resourceSheet',editable:false});
+   target.innerHTML=`<div style="overflow:auto;background:#fff;padding:12px">${workbook.SheetNames.map(n=>`<h3 style="color:var(--navy)">${esc(n)}</h3>${n===sheetName?html:''}`).join('')}</div>`;
+   const table=target.querySelector('table');
+   if(table){table.style.borderCollapse='collapse';table.style.width='100%';table.querySelectorAll('td,th').forEach(c=>{c.style.border='1px solid #dbe3ef';c.style.padding='7px';c.style.whiteSpace='pre-wrap'})}
+  }else if(item.url){
+   target.innerHTML=`<iframe title="External resource preview" src="${url}" sandbox="allow-same-origin allow-scripts" style="width:100%;height:100%;min-height:65vh;border:0;background:#fff"></iframe>`;
+  }else{
+   target.innerHTML='<p>Preview is not supported for this file type. Please contact the academy for access.</p>';
+  }
+ }catch(e){
+  console.error('Resource preview failed:',e);
+  target.innerHTML=`<div class="notice">Preview could not be opened: ${esc(e.message||'Please check the file and storage permissions.')}</div>`;
+ }
+}
+
 function renderCards(type,id,fn){let items=db[type].filter(x=>x.published);document.getElementById(id).innerHTML=items.length?items.map(x=>`<article class="card">${fn(x)}</article>`).join(''):'<div class="empty">New content will appear here soon.</div>'}
 function formatArticleBody(raw=''){
  let text=String(raw).replace(/\r\n?/g,'\n').trim();
@@ -286,6 +344,7 @@ document.getElementById('mobileMenu').addEventListener('click',()=>document.getE
 document.getElementById('editorModal').addEventListener('click',e=>{if(e.target.id==='editorModal'){closeEditor();document.querySelector('#editorModal .modal>div:last-child').classList.remove('hidden')}});
 document.getElementById('studentModal').addEventListener('click',e=>{if(e.target.id==='studentModal')closeStudentModal()});
 document.getElementById('paymentModal').addEventListener('click',e=>{if(e.target.id==='paymentModal')closePaymentModal()});
+document.getElementById('previewModal').addEventListener('click',e=>{if(e.target.id==='previewModal')closeResourcePreview()});
 renderPublic();
 (async()=>{try{await loadRemoteContent()}catch(e){console.error('Online content load failed:',e);toast('Website content could not be loaded. Please try again later.')}const {data:{session}}=await supabaseClient.auth.getSession();if(session&&(session.user?.email||'').toLowerCase()===ADMIN_EMAIL){document.getElementById('publicView').classList.add('hidden');document.getElementById('loginView').classList.add('hidden');document.getElementById('adminView').classList.remove('hidden');await renderAdmin()}})();
 </script>
